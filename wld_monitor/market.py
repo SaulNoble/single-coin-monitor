@@ -134,3 +134,32 @@ def compute_window_snapshot(
         fetched_ms=effective_now,
         source=source,
     )
+
+
+def count_recent_green_5m(
+    candles: list[list[Any]],
+    lookback: int = 10,
+    now_ms: int | None = None,
+) -> tuple[int, int]:
+    """Aggregate 1m candles into completed 5m bars and count bullish (close > open) bars."""
+    effective_now = now_ms if now_ms is not None else int(time.time() * 1000)
+    current_bucket = (effective_now // 300_000) * 300_000
+    buckets: dict[int, list[tuple[int, float, float]]] = {}
+    for row in candles:
+        try:
+            open_ms = int(row[0])
+            open_px, close_px = _positive_float(row[1]), _positive_float(row[4])
+        except (IndexError, TypeError, ValueError):
+            continue
+        if open_px is None or close_px is None or open_ms >= current_bucket:
+            continue
+        b = (open_ms // 300_000) * 300_000
+        buckets.setdefault(b, []).append((open_ms, open_px, close_px))
+
+    completed = sorted(buckets.keys())[-lookback:]
+    green = 0
+    for b in completed:
+        bars = sorted(buckets[b], key=lambda item: item[0])
+        if bars[-1][2] > bars[0][1]:
+            green += 1
+    return green, len(completed)

@@ -12,8 +12,18 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from wld_monitor.config import MonitorConfig, load_config, load_json, save_json_atomic
-from wld_monitor.evaluator import format_alert_message, should_alert, should_alert_drop
-from wld_monitor.market import compute_window_snapshot, fetch_klines_with_failover
+from wld_monitor.evaluator import (
+    format_alert_message,
+    format_bull5m_alert_message,
+    should_alert,
+    should_alert_bull5m,
+    should_alert_drop,
+)
+from wld_monitor.market import (
+    compute_window_snapshot,
+    count_recent_green_5m,
+    fetch_klines_with_failover,
+)
 from wld_monitor.notifier import play_alarm_sound, send_bark
 
 ROOT = Path(__file__).resolve().parent
@@ -60,7 +70,7 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
     last_alert_ts = float(alert_state.get("last_alert_ts", 0.0))
     alert_count = int(alert_state.get("alert_count", 0))
 
-    max_window = max(60, cfg.window_minutes, cfg.window15_minutes)
+    max_window = max(65, cfg.window_minutes, cfg.window15_minutes, cfg.bull5m_lookback * 5 + 10)
     source, candles = fetch_klines_with_failover(
         cfg.api_base, cfg.symbol, max_window, cfg.timeout_seconds
     )
@@ -74,6 +84,7 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
     snap60 = compute_window_snapshot(
         cfg.symbol, candles, 60, now_ms, source=source
     )
+    green_5m, total_5m = count_recent_green_5m(candles, cfg.bull5m_lookback, now_ms)
     alerted = False
 
     hit_up_5m = should_alert(snap, cfg.threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
@@ -83,8 +94,11 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
     hit_dn_5m = should_alert_drop(snap, cfg.drop5_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
     hit_dn_15m = should_alert_drop(snap15, cfg.drop15_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
     hit_dn_60m = should_alert_drop(snap60, cfg.drop60_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
+    hit_bull_5m = should_alert_bull5m(
+        green_5m, total_5m, cfg.bull5m_lookback, cfg.bull5m_min_green, last_alert_ts, cfg.cooldown_seconds, now_ts
+    )
 
-    if hit_up_5m or hit_up_15m or hit_dn_5m or hit_dn_15m or hit_dn_60m:
+    if hit_up_5m or hit_up_15m or hit_dn_5m or hit_dn_15m or hit_dn_60m or hit_bull_5m:
         play_alarm_sound()
         if hit_up_5m:
             title, body = format_alert_message(snap, cfg.window_minutes, cfg.threshold_pct, direction="up")
@@ -98,10 +112,13 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
         elif hit_dn_15m:
             title, body = format_alert_message(snap15, cfg.window15_minutes, cfg.drop15_threshold_pct, direction="down")
             hit_chg = snap15.change_pct
-        else:
+        elif hit_dn_60m:
             title, body = format_alert_message(snap60, 60, cfg.drop60_threshold_pct, direction="down")
             hit_chg = snap60.change_pct
-        body += f"\n5m: {snap.change_pct:+.2f}% | 15m: {snap15.change_pct:+.2f}% | 1h: {snap60.change_pct:+.2f}%"
+        else:
+            title, body = format_bull5m_alert_message(snap, green_5m, cfg.bull5m_lookback, cfg.bull5m_min_green)
+            hit_chg = snap.change_pct
+        body += f"\n5m: {snap.change_pct:+.2f}% | 15m: {snap15.change_pct:+.2f}% | 1h: {snap60.change_pct:+.2f}% | 10x5m阳线: {green_5m}/{total_5m}"
         resp = send_bark(cfg.bark, title, body) if cfg.bark.enabled else {"skipped": "bark_disabled"}
         alerted = True
         last_alert_ts = now_ts
@@ -133,6 +150,9 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
         "drop5_threshold_pct": cfg.drop5_threshold_pct,
         "drop15_threshold_pct": cfg.drop15_threshold_pct,
         "drop60_threshold_pct": cfg.drop60_threshold_pct,
+        "green5m_count": green_5m,
+        "bull5m_lookback": cfg.bull5m_lookback,
+        "bull5m_min_green": cfg.bull5m_min_green,
         "cooldown_seconds": cfg.cooldown_seconds,
         "last_alert_at": alert_state.get("last_alert_at", "") if not alerted else now_str,
         "alert_count": alert_count,

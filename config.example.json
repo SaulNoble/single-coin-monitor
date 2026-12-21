@@ -8,6 +8,8 @@
   "drop5_threshold_pct": 1.0,
   "drop15_threshold_pct": 1.5,
   "drop60_threshold_pct": 2.0,
+  "bull5m_lookback": 10,
+  "bull5m_min_green": 6,
   "poll_seconds": 10,
   "cooldown_seconds": 300,
   "timeout_seconds": 10,

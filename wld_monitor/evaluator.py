@@ -34,6 +34,41 @@ def should_alert_drop(
     return True
 
 
+def should_alert_bull5m(
+    green_count: int,
+    total_bars: int,
+    lookback: int,
+    min_green: int,
+    last_alert_ts: float,
+    cooldown_seconds: int,
+    now_ts: float,
+) -> bool:
+    if total_bars < lookback or green_count < min_green:
+        return False
+    if last_alert_ts > 0 and (now_ts - last_alert_ts) < cooldown_seconds:
+        return False
+    return True
+
+
+def format_bull5m_alert_message(
+    snapshot: PriceSnapshot,
+    green_count: int,
+    lookback: int,
+    min_green: int,
+    now_dt: datetime | None = None,
+) -> tuple[str, str]:
+    dt = now_dt or datetime.now()
+    base_coin = snapshot.symbol.removesuffix("USDT")
+    title = f"📈 {base_coin} 近{lookback}根5m K线出现{green_count}根阳线"
+    body = (
+        f"币种: {snapshot.symbol} ({snapshot.source})\n"
+        f"现价: {snapshot.current_price:.4f} USDT\n"
+        f"阳线数: {green_count}/{lookback} 根 (阈值 ≥ {min_green} 根)\n"
+        f"时间: {dt.strftime('%Y-%m-%d %H:%M:%S')}"
+    )
+    return title, body
+
+
 def format_alert_message(
     snapshot: PriceSnapshot,
     window_minutes: int,

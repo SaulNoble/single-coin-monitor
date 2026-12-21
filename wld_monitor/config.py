@@ -33,6 +33,8 @@ class MonitorConfig:
     drop5_threshold_pct: float = 1.0
     drop15_threshold_pct: float = 1.5
     drop60_threshold_pct: float = 2.0
+    bull5m_lookback: int = 10
+    bull5m_min_green: int = 6
 
 
 def load_config(path: Path) -> MonitorConfig:
@@ -53,6 +55,8 @@ def load_config(path: Path) -> MonitorConfig:
         drop5_threshold_pct=float(raw.get("drop5_threshold_pct", 1.0)),
         drop15_threshold_pct=float(raw.get("drop15_threshold_pct", 1.5)),
         drop60_threshold_pct=float(raw.get("drop60_threshold_pct", 2.0)),
+        bull5m_lookback=max(1, int(raw.get("bull5m_lookback", 10))),
+        bull5m_min_green=max(1, int(raw.get("bull5m_min_green", 6))),
         poll_seconds=max(2, int(raw.get("poll_seconds", 10))),
         cooldown_seconds=max(0, int(raw.get("cooldown_seconds", 300))),
         timeout_seconds=max(3, int(raw.get("timeout_seconds", 10))),
