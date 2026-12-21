@@ -1,0 +1,20 @@
+{
+  "symbol": "WLDUSDT",
+  "api_base": "https://fapi.binance.com",
+  "window_minutes": 5,
+  "threshold_pct": 1.2,
+  "window15_minutes": 15,
+  "window15_threshold_pct": 2.0,
+  "poll_seconds": 10,
+  "cooldown_seconds": 300,
+  "timeout_seconds": 10,
+  "bark": {
+    "enabled": true,
+    "url": "https://api.day.app/REPLACE_WITH_YOUR_BARK_KEY",
+    "group": "wld-monitor",
+    "level": "critical",
+    "sound": "alarm",
+    "call": true,
+    "click_url": "https://www.binance.com/zh-CN/futures/WLDUSDT"
+  }
+}

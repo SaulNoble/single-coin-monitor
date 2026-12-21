@@ -1,0 +1,8 @@
+config.json
+state/
+logs/
+assets/
+__pycache__/
+*.pyc
+.pytest_cache/
+run_hidden.vbs
