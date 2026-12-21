@@ -12,7 +12,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from wld_monitor.config import MonitorConfig, load_config, load_json, save_json_atomic
-from wld_monitor.evaluator import format_alert_message, should_alert
+from wld_monitor.evaluator import format_alert_message, should_alert, should_alert_drop
 from wld_monitor.market import compute_window_snapshot, fetch_klines_with_failover
 from wld_monitor.notifier import play_alarm_sound, send_bark
 
@@ -60,7 +60,7 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
     last_alert_ts = float(alert_state.get("last_alert_ts", 0.0))
     alert_count = int(alert_state.get("alert_count", 0))
 
-    max_window = max(cfg.window_minutes, cfg.window15_minutes)
+    max_window = max(60, cfg.window_minutes, cfg.window15_minutes)
     source, candles = fetch_klines_with_failover(
         cfg.api_base, cfg.symbol, max_window, cfg.timeout_seconds
     )
@@ -71,22 +71,37 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
     snap15 = compute_window_snapshot(
         cfg.symbol, candles, cfg.window15_minutes, now_ms, source=source
     )
+    snap60 = compute_window_snapshot(
+        cfg.symbol, candles, 60, now_ms, source=source
+    )
     alerted = False
 
-    hit_5m = should_alert(snap, cfg.threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
-    hit_15m = should_alert(
+    hit_up_5m = should_alert(snap, cfg.threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
+    hit_up_15m = should_alert(
         snap15, cfg.window15_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts
     )
-    if hit_5m or hit_15m:
+    hit_dn_5m = should_alert_drop(snap, cfg.drop5_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
+    hit_dn_15m = should_alert_drop(snap15, cfg.drop15_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
+    hit_dn_60m = should_alert_drop(snap60, cfg.drop60_threshold_pct, last_alert_ts, cfg.cooldown_seconds, now_ts)
+
+    if hit_up_5m or hit_up_15m or hit_dn_5m or hit_dn_15m or hit_dn_60m:
         play_alarm_sound()
-        if hit_5m:
-            title, body = format_alert_message(snap, cfg.window_minutes, cfg.threshold_pct)
-            body += f"\n{cfg.window15_minutes}m涨跌: {snap15.change_pct:+.2f}%"
+        if hit_up_5m:
+            title, body = format_alert_message(snap, cfg.window_minutes, cfg.threshold_pct, direction="up")
             hit_chg = snap.change_pct
-        else:
-            title, body = format_alert_message(snap15, cfg.window15_minutes, cfg.window15_threshold_pct)
-            body += f"\n{cfg.window_minutes}m涨跌: {snap.change_pct:+.2f}%"
+        elif hit_up_15m:
+            title, body = format_alert_message(snap15, cfg.window15_minutes, cfg.window15_threshold_pct, direction="up")
             hit_chg = snap15.change_pct
+        elif hit_dn_5m:
+            title, body = format_alert_message(snap, cfg.window_minutes, cfg.drop5_threshold_pct, direction="down")
+            hit_chg = snap.change_pct
+        elif hit_dn_15m:
+            title, body = format_alert_message(snap15, cfg.window15_minutes, cfg.drop15_threshold_pct, direction="down")
+            hit_chg = snap15.change_pct
+        else:
+            title, body = format_alert_message(snap60, 60, cfg.drop60_threshold_pct, direction="down")
+            hit_chg = snap60.change_pct
+        body += f"\n5m: {snap.change_pct:+.2f}% | 15m: {snap15.change_pct:+.2f}% | 1h: {snap60.change_pct:+.2f}%"
         resp = send_bark(cfg.bark, title, body) if cfg.bark.enabled else {"skipped": "bark_disabled"}
         alerted = True
         last_alert_ts = now_ts
@@ -114,6 +129,10 @@ def run_poll_once(cfg: MonitorConfig, logger: logging.Logger) -> dict:
         "threshold_pct": cfg.threshold_pct,
         "change15_pct": round(snap15.change_pct, 4),
         "threshold15_pct": cfg.window15_threshold_pct,
+        "change60_pct": round(snap60.change_pct, 4),
+        "drop5_threshold_pct": cfg.drop5_threshold_pct,
+        "drop15_threshold_pct": cfg.drop15_threshold_pct,
+        "drop60_threshold_pct": cfg.drop60_threshold_pct,
         "cooldown_seconds": cfg.cooldown_seconds,
         "last_alert_at": alert_state.get("last_alert_at", "") if not alerted else now_str,
         "alert_count": alert_count,

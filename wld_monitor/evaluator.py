@@ -1,4 +1,4 @@
-"""Alert evaluation and Bark message formatting."""
+"""Alert evaluation (rise & mandatory drop rules) and message formatting."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,20 +20,41 @@ def should_alert(
     return True
 
 
+def should_alert_drop(
+    snapshot: PriceSnapshot,
+    drop_threshold_pct: float,
+    last_alert_ts: float,
+    cooldown_seconds: int,
+    now_ts: float,
+) -> bool:
+    if snapshot.change_pct > -abs(drop_threshold_pct):
+        return False
+    if last_alert_ts > 0 and (now_ts - last_alert_ts) < cooldown_seconds:
+        return False
+    return True
+
+
 def format_alert_message(
     snapshot: PriceSnapshot,
     window_minutes: int,
     threshold_pct: float,
     now_dt: datetime | None = None,
+    direction: str = "up",
 ) -> tuple[str, str]:
     dt = now_dt or datetime.now()
     base_coin = snapshot.symbol.removesuffix("USDT")
-    title = f"🚀 {base_coin} {window_minutes}分钟上涨 +{snapshot.change_pct:.2f}%"
+    win_label = "1小时" if window_minutes == 60 else f"{window_minutes}分钟"
+    if direction == "down":
+        title = f"🔻 {base_coin} {win_label}下跌 {snapshot.change_pct:.2f}%"
+        cond_line = f"跌幅: {snapshot.change_pct:.2f}% (阈值 -{abs(threshold_pct):.2f}%)"
+    else:
+        title = f"🚀 {base_coin} {win_label}上涨 +{snapshot.change_pct:.2f}%"
+        cond_line = f"涨幅: +{snapshot.change_pct:.2f}% (阈值 +{threshold_pct:.2f}%)"
     body = (
-        f"币种: {snapshot.symbol} (币安永续)\n"
+        f"币种: {snapshot.symbol} ({snapshot.source})\n"
         f"现价: {snapshot.current_price:.4f} USDT\n"
-        f"{window_minutes}m基准: {snapshot.ref_price:.4f} USDT\n"
-        f"涨幅: +{snapshot.change_pct:.2f}% (阈值 +{threshold_pct:.2f}%)\n"
+        f"{win_label}基准: {snapshot.ref_price:.4f} USDT\n"
+        f"{cond_line}\n"
         f"时间: {dt.strftime('%Y-%m-%d %H:%M:%S')}"
     )
     return title, body

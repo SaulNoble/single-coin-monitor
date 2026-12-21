@@ -30,6 +30,9 @@ class MonitorConfig:
     bark: BarkConfig
     window15_minutes: int = 15
     window15_threshold_pct: float = 2.0
+    drop5_threshold_pct: float = 1.0
+    drop15_threshold_pct: float = 1.5
+    drop60_threshold_pct: float = 2.0
 
 
 def load_config(path: Path) -> MonitorConfig:
@@ -47,6 +50,9 @@ def load_config(path: Path) -> MonitorConfig:
         threshold_pct=float(raw.get("threshold_pct", 1.2)),
         window15_minutes=max(1, int(raw.get("window15_minutes", 15))),
         window15_threshold_pct=float(raw.get("window15_threshold_pct", 2.0)),
+        drop5_threshold_pct=float(raw.get("drop5_threshold_pct", 1.0)),
+        drop15_threshold_pct=float(raw.get("drop15_threshold_pct", 1.5)),
+        drop60_threshold_pct=float(raw.get("drop60_threshold_pct", 2.0)),
         poll_seconds=max(2, int(raw.get("poll_seconds", 10))),
         cooldown_seconds=max(0, int(raw.get("cooldown_seconds", 300))),
         timeout_seconds=max(3, int(raw.get("timeout_seconds", 10))),

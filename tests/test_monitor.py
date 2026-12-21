@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime
 
 from wld_monitor.config import BarkConfig
-from wld_monitor.evaluator import format_alert_message, should_alert
+from wld_monitor.evaluator import format_alert_message, should_alert, should_alert_drop
 from wld_monitor.market import compute_window_snapshot
 from wld_monitor.notifier import build_bark_payload
 
@@ -53,6 +53,16 @@ class TestWldMonitor(unittest.TestCase):
         self.assertEqual(payload["group"], "wld-monitor")
         self.assertEqual(payload["level"], "timeSensitive")
         self.assertEqual(payload["isArchive"], 1)
+
+    def test_should_alert_drop_rules(self):
+        start_ms = 1_700_000_040_000
+        candles = self._make_candles([(1.0, 1.0)] * 5 + [(1.0, 0.988)], start_ms=start_ms)
+        snap = compute_window_snapshot("WLDUSDT", candles, 5, start_ms + 5 * 60_000 + 10_000)
+        self.assertTrue(should_alert_drop(snap, 1.0, last_alert_ts=0.0, cooldown_seconds=300, now_ts=1000.0))
+        self.assertFalse(should_alert_drop(snap, 1.5, last_alert_ts=0.0, cooldown_seconds=300, now_ts=1000.0))
+        title, body = format_alert_message(snap, 60, 2.0, datetime(2026, 12, 21, 20, 35, 0), direction="down")
+        self.assertIn("1小时下跌", title)
+        self.assertIn("-2.00%", body)
 
 
 if __name__ == "__main__":
